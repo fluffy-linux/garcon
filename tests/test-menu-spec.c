@@ -116,7 +116,10 @@ main (int argc,
   g_set_prgname ("test-menu-spec");
 
   /* Try to get the root menu */
-  menu = garcon_menu_new_applications ();
+  if (argc > 1)
+    menu = garcon_menu_new_for_path (argv[1]);
+  else
+    menu = garcon_menu_new_applications ();
 
   if (G_LIKELY (garcon_menu_load (menu, NULL, &error)))
     {

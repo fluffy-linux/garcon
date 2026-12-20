@@ -30,7 +30,8 @@ foreach file : desktop_files
   )
 endforeach
 
+xfce_applications_menu = files('xfce-applications.menu')
 install_data(
-  'xfce-applications.menu',
+  xfce_applications_menu,
   install_dir: get_option('prefix') / get_option('sysconfdir') / 'xdg' / 'menus',
 )

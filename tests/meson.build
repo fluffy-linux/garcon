@@ -39,8 +39,8 @@ foreach bin : test_bins + test_gui_bins
   )
 
   if bin in test_gui_bins
-    test(bin, e, suite: 'gui')
+    test(bin, e, args: xfce_applications_menu, suite: 'gui')
   else
-    test(bin, e)
+    test(bin, e, args: xfce_applications_menu)
   endif
 endforeach
