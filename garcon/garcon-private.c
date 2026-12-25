@@ -76,16 +76,25 @@ GFile *
 _garcon_file_new_relative_to_file (const gchar *path,
                                    GFile *file)
 {
-  GFileType type;
+  gboolean is_directory;
   GFile *result;
   GFile *dir;
 
   g_return_val_if_fail (path != NULL, NULL);
   g_return_val_if_fail (G_IS_FILE (file), NULL);
 
-  type = g_file_query_file_type (file, G_FILE_QUERY_INFO_NONE, NULL);
+  /* What isn't relative doesn't depend on the file */
+  if (g_path_is_absolute (path) || garcon_looks_like_an_uri (path))
+    return _garcon_file_new_for_unknown_input (path, NULL);
 
-  if (G_UNLIKELY (type == G_FILE_TYPE_DIRECTORY))
+  /* (A local file is asked for directly: this is done for every name of a
+   * .directory file in every data directory.) */
+  if (G_LIKELY (g_file_peek_path (file) != NULL))
+    is_directory = g_file_test (g_file_peek_path (file), G_FILE_TEST_IS_DIR);
+  else
+    is_directory = g_file_query_file_type (file, G_FILE_QUERY_INFO_NONE, NULL) == G_FILE_TYPE_DIRECTORY;
+
+  if (G_UNLIKELY (is_directory))
     dir = g_object_ref (file);
   else
     dir = g_file_get_parent (file);
