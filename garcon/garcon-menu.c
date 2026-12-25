@@ -226,6 +226,9 @@ struct _GarconMenuPrivate
   /* File and directory monitors */
   GList *monitors;
 
+  /* The files and directories they watch, but for the menu files */
+  GHashTable *monitored_files;
+
   /* Directory */
   GarconMenuDirectory *directory;
 
@@ -265,7 +268,6 @@ G_DEFINE_TYPE_WITH_CODE (GarconMenu, garcon_menu, G_TYPE_OBJECT,
 
 
 static guint menu_signals[LAST_SIGNAL];
-static GQuark garcon_menu_file_quark;
 
 
 
@@ -331,8 +333,6 @@ garcon_menu_class_init (GarconMenuClass *klass)
                   2,
                   GARCON_TYPE_MENU_DIRECTORY,
                   GARCON_TYPE_MENU_DIRECTORY);
-
-  garcon_menu_file_quark = g_quark_from_string ("garcon-menu-file-quark");
 }
 
 
@@ -360,6 +360,7 @@ garcon_menu_init (GarconMenu *menu)
   menu->priv->merge_files = NULL;
   menu->priv->merge_dirs = NULL;
   menu->priv->monitors = NULL;
+  menu->priv->monitored_files = NULL;
   menu->priv->directory = NULL;
   menu->priv->submenus = NULL;
   menu->priv->parent = NULL;
@@ -1889,6 +1890,7 @@ garcon_menu_stop_monitoring (GarconMenu *menu)
   /* Free the monitor list */
   g_list_free (menu->priv->monitors);
   menu->priv->monitors = NULL;
+  g_clear_pointer (&menu->priv->monitored_files, g_hash_table_destroy);
 
   /* Stop the idle source for handling file changes from being invoked */
   if (menu->priv->file_changed_idle != 0)
@@ -1961,18 +1963,17 @@ garcon_menu_monitor_menu_files (GarconMenu *menu)
 
 
 
-static gint
-find_file_monitor (GFileMonitor *monitor,
-                   GFile *file)
+/* Whether @file isn't monitored yet; from now on it counts as monitored.  (There
+ * are thousands: each .directory file in each data directory.) */
+static gboolean
+garcon_menu_add_monitored_file (GarconMenu *menu,
+                                GFile *file)
 {
-  GFile *monitored_file;
+  if (menu->priv->monitored_files == NULL)
+    menu->priv->monitored_files = g_hash_table_new_full (g_file_hash, (GEqualFunc) g_file_equal,
+                                                         g_object_unref, NULL);
 
-  monitored_file = g_object_get_qdata (G_OBJECT (monitor), garcon_menu_file_quark);
-
-  if (monitored_file != NULL && g_file_equal (monitored_file, file))
-    return 0;
-  else
-    return -1;
+  return g_hash_table_add (menu->priv->monitored_files, g_object_ref (file));
 }
 
 
@@ -1992,16 +1993,12 @@ garcon_menu_monitor_files (GarconMenu *menu,
   for (lp = files; lp != NULL; lp = lp->next)
     {
       /* Monitor files only if they are not being monitored already */
-      if (g_list_find_custom (menu->priv->monitors, lp->data, (GCompareFunc) find_file_monitor) == NULL)
+      if (garcon_menu_add_monitored_file (menu, lp->data))
         {
           /* Try to monitor the file */
           monitor = g_file_monitor (lp->data, G_FILE_MONITOR_NONE, NULL, NULL);
           if (monitor != NULL)
             {
-              /* Associate the monitor with the monitored file */
-              g_object_set_qdata_full (G_OBJECT (monitor), garcon_menu_file_quark,
-                                       g_object_ref (lp->data), g_object_unref);
-
               /* Add the monitor to the list of monitors belonging to the menu */
               menu->priv->monitors = g_list_prepend (menu->priv->monitors, monitor);
 
@@ -2078,16 +2075,12 @@ garcon_menu_monitor_directory_dirs (GarconMenu *menu)
           file = _garcon_file_new_relative_to_file (lp->data, dir);
 
           /* Only try to monitor the .directory file if we don't do that already */
-          if (g_list_find_custom (menu->priv->monitors, file, (GCompareFunc) find_file_monitor) == NULL)
+          if (garcon_menu_add_monitored_file (menu, file))
             {
-              /* Try to monitor the file */
-              monitor = g_file_monitor (file, G_FILE_MONITOR_NONE, NULL, NULL);
+              /* Try to monitor the file (g_file_monitor() would first ask what it is) */
+              monitor = g_file_monitor_file (file, G_FILE_MONITOR_NONE, NULL, NULL);
               if (monitor != NULL)
                 {
-                  /* Associate the monitor with the monitored file */
-                  g_object_set_qdata_full (G_OBJECT (monitor), garcon_menu_file_quark,
-                                           g_object_ref (file), g_object_unref);
-
                   /* Add the monitor to the list of monitors belonging to the menu */
                   menu->priv->monitors = g_list_prepend (menu->priv->monitors, monitor);
 
